@@ -1,0 +1,5 @@
+# Rename this file to backend.tf, then initialize with the account-specific
+# bucket/key/region values shown in README.md. Do not share state keys across accounts.
+terraform {
+  backend "s3" {}
+}

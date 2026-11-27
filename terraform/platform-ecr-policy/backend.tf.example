@@ -1,0 +1,4 @@
+# Copy to backend.tf and initialize using the platform-infrastructure state bucket/key.
+terraform {
+  backend "s3" {}
+}

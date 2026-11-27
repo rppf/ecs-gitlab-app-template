@@ -1,0 +1,15 @@
+{
+  "account_id": "<PROD_AWS_ACCOUNT_ID>",
+  "aws_region": "ap-southeast-1",
+  "cluster": "<PROD_ECS_CLUSTER_NAME>",
+  "services": {
+    "api": {
+      "service": "<PROD_ECS_SERVICE_NAME>",
+      "task_definition": "deployment/task-definitions/api.json",
+      "task_family": "<APP_NAME>-api",
+      "container_name": "<APP_CONTAINER_NAME>",
+      "task_execution_role_arn": "arn:aws:iam::<PROD_AWS_ACCOUNT_ID>:role/<PROD_ECS_TASK_EXECUTION_ROLE>",
+      "task_role_arn": "arn:aws:iam::<PROD_AWS_ACCOUNT_ID>:role/<PROD_APP_TASK_ROLE>"
+    }
+  }
+}

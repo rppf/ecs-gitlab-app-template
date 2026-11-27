@@ -1,0 +1,3 @@
+# The GitLab Linux runner executes these scripts. Never let a Windows checkout
+# convert them to CRLF, or bash fails with "command not found" / ^M errors.
+*.sh text eol=lf

@@ -1,0 +1,30 @@
+{
+  "family": "<APP_NAME>-api",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "cpu": "512",
+  "memory": "1024",
+  "executionRoleArn": "INJECTED_BY_DEPLOY_SCRIPT",
+  "taskRoleArn": "INJECTED_BY_DEPLOY_SCRIPT",
+  "containerDefinitions": [
+    {
+      "name": "<APP_CONTAINER_NAME>",
+      "image": "INJECTED_BY_DEPLOY_SCRIPT",
+      "essential": true,
+      "portMappings": [
+        {
+          "containerPort": 8080,
+          "protocol": "tcp"
+        }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/<APP_NAME>",
+          "awslogs-region": "ap-southeast-1",
+          "awslogs-stream-prefix": "ecs"
+        }
+      }
+    }
+  ]
+}

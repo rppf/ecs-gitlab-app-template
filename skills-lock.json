@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "skills": {
+    "aws-containers": {
+      "source": "aws/agent-toolkit-for-aws",
+      "commit": "e62ada690e3adf340a4cccb3b20204721e4b54d2",
+      "sourceType": "github",
+      "skillPath": "skills/core-skills/aws-containers/SKILL.md",
+      "computedHash": "b6735d47bbf80cf06ee69da5bd95b4f5fb520ea38f0b01e8b1cbe99f77b9f0cd"
+    },
+    "terraform-skill": {
+      "source": "antonbabenko/terraform-skill",
+      "commit": "f5a195992d84c8fb075b0176d666967cd07d2081",
+      "sourceType": "github",
+      "skillPath": "skills/terraform-skill/SKILL.md",
+      "computedHash": "fed45b5fbf7dd143f8d506f58e8ec7ab3896c6f8cc05ab45bea1a58f3c31e101"
+    }
+  }
+}

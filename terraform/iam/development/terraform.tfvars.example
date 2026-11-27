@@ -1,0 +1,12 @@
+aws_region                  = "ap-southeast-1"
+expected_account_id         = "222222222222"
+gitlab_project_path         = "my-group/my-application"
+ecs_cluster_arn             = "arn:aws:ecs:ap-southeast-1:222222222222:cluster/<CLUSTER_NAME>"
+ecs_service_arns            = ["arn:aws:ecs:ap-southeast-1:222222222222:service/<CLUSTER_NAME>/<SERVICE_NAME>"]
+task_definition_families    = ["<APP_NAME>-api"]
+task_and_execution_role_arns = [
+  "arn:aws:iam::222222222222:role/<TASK_EXECUTION_ROLE>",
+  "arn:aws:iam::222222222222:role/<APPLICATION_TASK_ROLE>"
+]
+ecs_task_execution_role_name = "<TASK_EXECUTION_ROLE_NAME>"
+shared_ecr_repository_arn    = "arn:aws:ecr:ap-southeast-1:111111111111:repository/shared-applications"

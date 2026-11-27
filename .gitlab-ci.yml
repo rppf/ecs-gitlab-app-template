@@ -1,0 +1,212 @@
+stages:
+  - test
+  - build
+  - deploy_dev
+  - deploy_prod
+
+variables:
+  APP_NAME: "" # required project CI/CD variable: lowercase, unique image namespace in shared ECR
+  ECR_REGION: "ap-southeast-1"
+  ECR_REPOSITORY: "shared-applications"
+  ECS_SERVICE_KEY: "api" # key under services in deployment/config/*.json
+  DOCKER_TLS_CERTDIR: "/certs"
+
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+    - when: never
+
+# Validation and tests run on merge requests as well as on develop/main.
+# Build and deployment jobs stay branch-only.
+.test_rules: &test_rules
+  - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  - if: '$CI_COMMIT_BRANCH == "develop"'
+  - if: '$CI_COMMIT_BRANCH == "main"'
+
+# Only retry infrastructure failures. A genuine script failure must stay visible
+# instead of being re-run against ECS automatically.
+.aws_retry: &aws_retry
+  max: 1
+  when:
+    - unknown_failure
+    - api_failure
+    - runner_system_failure
+
+validate:terraform:
+  stage: test
+  image:
+    name: hashicorp/terraform:1.10.5
+    entrypoint: [""]
+  interruptible: true
+  script:
+    - terraform fmt -check -recursive terraform
+    - |
+      for root in \
+        terraform/iam/shared-services \
+        terraform/iam/development \
+        terraform/iam/production \
+        terraform/platform-ecr-policy
+      do
+        echo "== ${root}"
+        terraform -chdir="${root}" init -backend=false -input=false
+        terraform -chdir="${root}" validate
+      done
+  rules: *test_rules
+
+validate:scripts:
+  stage: test
+  image: alpine:3.21
+  interruptible: true
+  before_script:
+    - apk add --no-cache bash jq shellcheck
+  script:
+    - jq empty deployment/config/dev.json deployment/config/prod.json
+    - bash -n deployment/scripts/*.sh
+    - shellcheck deployment/scripts/*.sh
+  rules: *test_rules
+
+test:
+  stage: test
+  image: alpine:3.21
+  interruptible: true
+  before_script:
+    - apk add --no-cache jq bash
+  script:
+    # Fail here rather than mid-deployment if a configured task definition is
+    # missing or does not contain the configured application container.
+    - |
+      bash <<'BASH'
+      set -Eeuo pipefail
+      status=0
+      for config in deployment/config/dev.json deployment/config/prod.json; do
+        while IFS= read -r entry; do
+          task_file=$(jq -r '.task_definition' <<< "$entry")
+          container=$(jq -r '.container_name' <<< "$entry")
+          if [[ ! -f "$task_file" ]]; then
+            echo "Missing task definition template referenced by ${config}: ${task_file}" >&2
+            status=1
+            continue
+          fi
+          if ! jq -e --arg c "$container" 'any(.containerDefinitions[]; .name == $c)' "$task_file" >/dev/null; then
+            echo "${task_file} has no container named ${container} (required by ${config})" >&2
+            status=1
+          fi
+        done < <(jq -c '.services[]' "$config")
+      done
+      exit "$status"
+      BASH
+    - echo "TODO: replace this placeholder with the application's real tests."
+    - echo "Do not enable production releases until this job runs meaningful tests."
+  rules: *test_rules
+
+build_and_push:
+  stage: build
+  image: docker:27.5.1-cli
+  interruptible: true
+  retry: *aws_retry
+  services:
+    - name: docker:27.5.1-dind
+      alias: docker
+  variables:
+    DOCKER_HOST: "tcp://docker:2376"
+    DOCKER_TLS_VERIFY: "1"
+    DOCKER_CERT_PATH: "$DOCKER_TLS_CERTDIR/client"
+  id_tokens:
+    AWS_ID_TOKEN:
+      aud: sts.amazonaws.com
+  before_script:
+    - apk add --no-cache aws-cli jq bash
+  script:
+    - |
+      bash <<'BASH'
+      set -Eeuo pipefail
+      : "${APP_NAME:?Set APP_NAME in GitLab CI/CD variables}"
+      : "${ECR_ACCOUNT_ID:?Set ECR_ACCOUNT_ID in GitLab CI/CD variables}"
+      : "${AWS_ROLE_ARN_ECR_PUBLISHER:?Set AWS_ROLE_ARN_ECR_PUBLISHER in GitLab CI/CD variables}"
+      source deployment/scripts/assume-role.sh "$AWS_ROLE_ARN_ECR_PUBLISHER"
+      source deployment/scripts/build-push.sh
+      BASH
+  artifacts:
+    reports:
+      dotenv: build.env
+    paths:
+      - build.env
+    expire_in: 30 days
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+
+deploy_development:
+  stage: deploy_dev
+  image: docker:27.5.1-cli
+  retry: *aws_retry
+  id_tokens:
+    AWS_ID_TOKEN:
+      aud: sts.amazonaws.com
+  before_script:
+    - apk add --no-cache aws-cli jq bash
+  needs:
+    - job: build_and_push
+      artifacts: true
+  script:
+    - |
+      bash <<'BASH'
+      set -Eeuo pipefail
+      : "${AWS_ROLE_ARN_ECS_DEV:?Set AWS_ROLE_ARN_ECS_DEV in GitLab CI/CD variables}"
+      : "${IMAGE_URI:?Build job did not provide IMAGE_URI}"
+      source deployment/scripts/assume-role.sh "$AWS_ROLE_ARN_ECS_DEV"
+      chmod +x deployment/scripts/*.sh
+      ./deployment/scripts/deploy-ecs.sh dev "$ECS_SERVICE_KEY" "$IMAGE_URI"
+      BASH
+  artifacts:
+    when: always
+    paths:
+      - deployment-result.env
+    expire_in: 90 days
+  environment:
+    name: development
+  resource_group: "ecs-development-$ECS_SERVICE_KEY"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+
+deploy_production:
+  stage: deploy_prod
+  image: docker:27.5.1-cli
+  retry: *aws_retry
+  id_tokens:
+    AWS_ID_TOKEN:
+      aud: sts.amazonaws.com
+  before_script:
+    - apk add --no-cache aws-cli jq bash
+  script:
+    - |
+      bash <<'BASH'
+      set -Eeuo pipefail
+      : "${APP_NAME:?Set APP_NAME in GitLab CI/CD variables}"
+      : "${ECR_ACCOUNT_ID:?Set ECR_ACCOUNT_ID in GitLab CI/CD variables}"
+      : "${ECR_REGION:?Set ECR_REGION in GitLab CI/CD variables}"
+      : "${ECR_REPOSITORY:?Set ECR_REPOSITORY in GitLab CI/CD variables}"
+      : "${IMAGE_TAG:?Supply the exact IMAGE_TAG from a successful Development deployment}"
+      : "${AWS_ROLE_ARN_ECS_PROD:?Set AWS_ROLE_ARN_ECS_PROD in GitLab CI/CD variables}"
+      case "$IMAGE_TAG" in
+        "${APP_NAME}-"*) ;;
+        *) echo "IMAGE_TAG must start with ${APP_NAME}-" >&2; exit 1 ;;
+      esac
+      IMAGE_URI="${ECR_ACCOUNT_ID}.dkr.ecr.${ECR_REGION}.amazonaws.com/${ECR_REPOSITORY}:${IMAGE_TAG}"
+      source deployment/scripts/assume-role.sh "$AWS_ROLE_ARN_ECS_PROD"
+      chmod +x deployment/scripts/*.sh
+      ./deployment/scripts/deploy-ecs.sh prod "$ECS_SERVICE_KEY" "$IMAGE_URI"
+      BASH
+  artifacts:
+    when: always
+    paths:
+      - deployment-result.env
+    expire_in: 90 days
+  environment:
+    name: production
+  resource_group: "ecs-production-$ECS_SERVICE_KEY"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: manual
+      allow_failure: false

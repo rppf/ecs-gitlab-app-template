@@ -1,0 +1,22 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.aws/
+
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfplan.out
+terraform.tfvars
+!terraform.tfvars.example
+crash.log
+
+# Deployment output
+rendered-task-definition*.json
+deployment-result.env
+build.env

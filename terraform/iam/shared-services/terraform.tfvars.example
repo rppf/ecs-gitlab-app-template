@@ -1,0 +1,4 @@
+aws_region          = "ap-southeast-1"
+expected_account_id = "111111111111"
+gitlab_project_path = "my-group/my-application"
+ecr_repository_name = "shared-applications"
